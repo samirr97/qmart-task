@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  postgres-products:
+    image: postgres:15
+    container_name: postgres-products
+    environment:
+      POSTGRES_DB: products_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - products-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-inventory:
+    image: postgres:15
+    container_name: postgres-inventory
+    environment:
+      POSTGRES_DB: inventory_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - inventory-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  products-service:
+    build: ./products-service
+    container_name: products-service
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres-products:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgres://postgres:postgres@postgres-products:5432/products_db?sslmode=disable
+      - REDIS_URL=redis://redis:6379
+      - PORT=8080
+    restart: unless-stopped
+
+  inventory-service:
+    build: ./inventory-service
+    container_name: inventory-service
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres-inventory:
+        condition: service_healthy
+      products-service:
+        condition: service_started
+    environment:
+      - DATABASE_URL=postgres://postgres:postgres@postgres-inventory:5432/inventory_db?sslmode=disable
+      - PRODUCTS_SERVICE_URL=http://products-service:8080
+      - REQUEST_TIMEOUT=5s
+      - PORT=8081
+    restart: unless-stopped
+
+volumes:
+  products-data:
+  inventory-data:
